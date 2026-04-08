@@ -1,19 +1,19 @@
-import React, { useState } from "react";
-import { useQuery, gql } from "@apollo/client";
+import React, { useState, useEffect } from "react";
 import Error from "../Error/Error";
 import Loader from "../Loader/Loader";
 import "./GetMissions.css";
 import Arrow from "./Arrow.js";
 import next_icon from "../../assets/vector/chevronCircle.svg";
 import logo from "../../assets/vector/wordmark.svg";
-import{Link} from "react-router-dom"
+import { Link } from "react-router-dom";
 
 function GetMissions() {
-  let limit = 0;
+  const [allLaunches, setAllLaunches] = useState([]);
+  const [launches, setLaunches] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const [page, setPage] = useState(6);
-  const [sort, setSort] = useState('sort: "rocket_name", order: "desc"'); // set default sorting to be the launch year
   const [direction, setDirection] = useState("asc");
-  const [find, setFind] = useState('find: {mission_name: ""}');
   const [searchWord, setSearchWord] = useState("");
   const [visibleArrow, setVisibleArrow] = useState({
     name: "",
@@ -21,116 +21,115 @@ function GetMissions() {
     r_type: "",
     l_year: "",
   });
-  //query to get all the mission information for the missions list display
-  /* const GET_MISSIONS = gql`
-   {
-     launches(${sort} ${find}) {
-       mission_name
-       launch_date_utc
-       rocket {
-         rocket_name
-         rocket_type
-       }
-       launch_year
-       id
-     }
-   }
-   `; */
-   const GET_MISSIONS = gql `query Launches($find: LaunchFind, $order: String, $sort: String) {
-    launches(find: $find, order: $order, sort: $sort) {
-      id
-      mission_name
-      rocket {
-        rocket_type
-        rocket_name
-      }
-      launch_date_utc
-    }
-  }`;
-  const { data, loading, error } = useQuery(GET_MISSIONS);
+
+  useEffect(() => {
+    fetch(`${process.env.REACT_APP_API_URL}/v5/launches/query`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        query: {},
+        options: {
+          populate: ["rocket"],
+          pagination: false,
+        },
+      }),
+    })
+      .then((res) => res.json())
+      .then((data) => {
+        setAllLaunches(data.docs);
+        setLaunches(data.docs);
+        setLoading(false);
+      })
+      .catch((err) => {
+        setError(err);
+        setLoading(false);
+      });
+  }, []);
+
   if (loading) return <Loader />;
   if (error) return <Error error={error} />;
-  limit = data.launches.length;
-  console.log(data)
+
+  const limit = launches.length;
 
   function loadMore(e) {
     e.preventDefault();
-    if (limit > 0) {
-      if (page + 6 < limit) {
-        setPage(page + 6);
-      } else {
-        setPage(limit);
-      }
-    }
-  }
-
-  function sortResult(e) {
-    if (e.target.id === "name") {
-      setVisibleArrow({ name: "visible", r_name: "", r_type: "", l_year: "" });
-      if (direction === "desc") {
-        setDirection("asc");
-        setSort(', order: "desc", sort: "mission_name"');
-      } else {
-        setDirection("desc");
-        setSort(', order: "asc", sort: "mission_name"');
-      }
-    } else if (e.target.id === "r_name") {
-      setVisibleArrow({ name: "", r_name: "visible", r_type: "", l_year: "" });
-      if (direction === "desc") {
-        setDirection("asc");
-        setSort(', order: "desc", sort: "rocket_name"');
-      } else {
-        setDirection("desc");
-        setSort(', order: "asc", sort: "rocket_name"');
-      }
-    } else if (e.target.id === "r_type") {
-      setVisibleArrow({ name: "", r_name: "", r_type: "visible", l_year: "" });
-      if (direction === "desc") {
-        setDirection("asc");
-        setSort(', order: "desc", sort: "rocket_type"');
-      } else {
-        setDirection("desc");
-        setSort(', order: "asc", sort: "rocket_type"');
-      }
-    } 
-    if (page < limit) {
-      setPage(6);
+    if (page + 6 < limit) {
+      setPage(page + 6);
     } else {
       setPage(limit);
     }
   }
 
-  function handleSearchWord(e) { //event listener for the input word in the search field
+  function sortResult(e) {
+    const id = e.target.id;
+    const newDirection = direction === "asc" ? "desc" : "asc";
+
+    let sorted = [...launches].sort((a, b) => {
+      let valA = "";
+      let valB = "";
+
+      if (id === "name") {
+        valA = a.name || "";
+        valB = b.name || "";
+        setVisibleArrow({ name: "visible", r_name: "", r_type: "", l_year: "" });
+      } else if (id === "r_name") {
+        valA = a.rocket?.name || "";
+        valB = b.rocket?.name || "";
+        setVisibleArrow({ name: "", r_name: "visible", r_type: "", l_year: "" });
+      } else if (id === "r_type") {
+        valA = a.rocket?.type || "";
+        valB = b.rocket?.type || "";
+        setVisibleArrow({ name: "", r_name: "", r_type: "visible", l_year: "" });
+      } else if (id === "l_year") {
+        valA = a.date_utc || "";
+        valB = b.date_utc || "";
+        setVisibleArrow({ name: "", r_name: "", r_type: "", l_year: "visible" });
+      }
+
+      if (valA < valB) return newDirection === "asc" ? -1 : 1;
+      if (valA > valB) return newDirection === "asc" ? 1 : -1;
+      return 0;
+    });
+
+    setDirection(newDirection);
+    setLaunches(sorted);
+    setPage(6);
+  }
+
+  function handleSearchWord(e) {
     setSearchWord(e.target.value);
   }
 
   function searchMissions() {
-    setFind(`, find: {mission_name: "${searchWord}"}`);
+    const filtered = allLaunches.filter((launch) =>
+      launch.name.toLowerCase().includes(searchWord.toLowerCase())
+    );
+    setLaunches(filtered);
+    setPage(6);
   }
 
-  function renderLoadMore(){ // only renders the Load More section and buton if there is more than 6 results
-    if(data.launches.length > 6){
-      return(
-        <div className={'load-more'}>
-            <p className="page">
-              {page} of {limit}
-            </p>
-            <button className="btn-primary" onClick={loadMore}>
-              Load More
-            </button>
-          </div>
-
-      )
+  function renderLoadMore() {
+    if (limit > 6) {
+      return (
+        <div className={"load-more"}>
+          <p className="page">
+            {Math.min(page, limit)} of {limit}
+          </p>
+          <button className="btn-primary" onClick={loadMore}>
+            Load More
+          </button>
+        </div>
+      );
     }
   }
 
-  function renderNoResults(){ // only renders this portin if there is no results in the search
-    if(data.launches.length === 0){
-      return(
+  function renderNoResults() {
+    if (limit === 0) {
+      return (
         <div className="mission">
           <h3>No results found for the search...</h3>
         </div>
-      )
+      );
     }
   }
 
@@ -184,47 +183,30 @@ function GetMissions() {
             <div className="fat_ruler"></div>
           </div>
 
-          {data.launches.map((mission, index) => {
-            let year = new Date(mission.launch_date_utc).getUTCFullYear()
-              if (index < page) {
-                return (
-                  <Link to="/ticket" state={{ id: mission.id}}>
-                  <div className={"mission"} key={mission.id}>                    
-                    <div className="cell">{mission.mission_name}</div>
-                    <div className="cell">{mission.rocket.rocket_name}</div>
-                    <div className="cell center">
-                      {mission.rocket.rocket_type}
-                    </div>
+          {launches.map((mission, index) => {
+            const year = new Date(mission.date_utc).getUTCFullYear();
+            if (index < page) {
+              return (
+                <Link to="/ticket" state={{ id: mission.id }} key={mission.id}>
+                  <div className={"mission"}>
+                    <div className="cell">{mission.name}</div>
+                    <div className="cell">{mission.rocket?.name}</div>
+                    <div className="cell center">{mission.rocket?.type}</div>
                     <div className="cell center">{year}</div>
-                    <div className=" center">
+                    <div className="center">
                       <img src={next_icon} alt="" className="next-icon" />
-                    </div>                    
+                    </div>
                   </div>
-                  </Link>
-                );
-              }
-             
-          })
-          }
-
+                </Link>
+              );
+            }
+            return null;
+          })}
 
           {renderNoResults()}
-
           {renderLoadMore()}
-          {/* <div className={'load-more'}>
-            <p className="page">
-              {page} of {limit}
-            </p>
-            <button className="btn-primary" onClick={loadMore}>
-              Load More
-            </button>
-          </div> */}
-
-
         </div>
       </div>
-
-      
     </div>
   );
 }
