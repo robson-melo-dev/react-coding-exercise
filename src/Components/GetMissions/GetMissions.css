@@ -54,6 +54,11 @@
     cursor: pointer;
 }
 
+/* Columns the API cannot order on: same type, no clickable affordance. */
+.column-title-static{
+    cursor: default;
+}
+
 .cell{
     background-color: var(--starlight);
     width: 100%;
